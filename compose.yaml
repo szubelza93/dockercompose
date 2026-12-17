@@ -1,0 +1,111 @@
+version: "2.4"
+
+services:
+  auth:
+    image: docker.io/szubelza93/entradasya-auth@sha256:0ed0c6663aa6e0b241b468df57ca963eea25a06b9578b725ba48da6d1f6413ff
+    container_name: entradasya-auth
+    env_file:
+      - "C:/secretos/auth.env"
+    ports:
+      - "3001:3001"
+    restart: unless-stopped
+
+  events:
+    image: docker.io/szubelza93/entradasya-events@sha256:ce03be055f30f691f51bff6035ea2eb6abc5ae5e6b586e0edeb131082965519a
+    container_name: entradasya-events
+    env_file:
+      - "C:/secretos/events.env"
+    ports:
+      - "3002:3002"
+    restart: unless-stopped
+
+  payments:
+    image: docker.io/szubelza93/entradasya-payments@sha256:995273652bfe8383a9bc68001140320993c09cbca63356d805e07d057ed61c61
+    container_name: entradasya-payments
+    env_file:
+      - "C:/secretos/payments.env"
+    ports:
+      - "3004:3004"
+    restart: unless-stopped
+
+  tickets:
+    image: docker.io/szubelza93/entradasya-tickets@sha256:40b07fc49ff3aea8baadb29fed158c723c827e8ca89940b9cd4789ff0b83ca2a
+    container_name: entradasya-tickets
+    env_file:
+      - "C:/secretos/tickets.env"
+    ports:
+      - "3005:3005"
+    volumes:
+      - tickets-storage:/app/storage/tickets
+    restart: unless-stopped
+
+  notifications:
+    image: docker.io/szubelza93/entradasya-notifications@sha256:2519ac5f7eafc2ae8eef90f486b072abcde860cfddfbd928da60539f43a0b2e0
+    container_name: entradasya-notifications
+    env_file:
+      - "C:/secretos/notifications.env"
+    ports:
+      - "3006:3006"
+    restart: unless-stopped
+
+  orders:
+    image: docker.io/szubelza93/entradasya-orders@sha256:052e50a4c9dfc24f7c3e5e3e8865ef974fcea1bcedcdaf233afa22c81327cb5b
+    container_name: entradasya-orders
+    env_file:
+      - "C:/secretos/orders.env"
+    ports:
+      - "3003:3003"
+    depends_on:
+      events:
+        condition: service_healthy
+      payments:
+        condition: service_healthy
+      tickets:
+        condition: service_healthy
+      notifications:
+        condition: service_healthy
+    restart: unless-stopped
+
+  checkin:
+    image: docker.io/szubelza93/entradasya-checkin@sha256:e9835295fcb6c7b15aad8ee69314e96ddb053fcd0a1b842db84f498d7832fa13
+    container_name: entradasya-checkin
+    env_file:
+      - "C:/secretos/checkin.env"
+    ports:
+      - "3007:3007"
+    depends_on:
+      tickets:
+        condition: service_healthy
+    restart: unless-stopped
+
+  web:
+    image: docker.io/szubelza93/entradasya-web@sha256:a619f3ce59e7b76d56b478247760fb57d2097ca7b9d9b139e2b2a7791296a4cc
+    container_name: entradasya-web
+    ports:
+      - "5173:80"
+    depends_on:
+      auth:
+        condition: service_healthy
+      events:
+        condition: service_healthy
+      orders:
+        condition: service_healthy
+      payments:
+        condition: service_healthy
+      tickets:
+        condition: service_healthy
+      notifications:
+        condition: service_healthy
+      checkin:
+        condition: service_healthy
+    restart: unless-stopped
+
+networks:
+  default:
+    external:
+      name: entradasya-network
+
+volumes:
+  tickets-storage:
+    external:
+      name: entradasya-tickets-storage
