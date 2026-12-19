@@ -1,0 +1,84 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: entradasya-auth
+  namespace: entradasya
+  labels:
+    app.kubernetes.io/name: entradasya-auth
+    app.kubernetes.io/part-of: entradasya
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: entradasya-auth
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: entradasya-auth
+    spec:
+      initContainers:
+        - name: wait-for-schema
+          image: postgres:15-alpine
+          env:
+            - name: PGPASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: postgres-credentials
+                  key: POSTGRES_PASSWORD
+            - name: CHECK_SQL
+              value: 'select 1 from "User" limit 1'
+          command:
+            - sh
+            - -c
+            - |
+              until psql -h postgres -U postgres -d entradasya_auth -tAc "$CHECK_SQL" >/dev/null 2>&1; do
+                echo "esperando el esquema de entradasya_auth"
+                sleep 3
+              done
+      containers:
+        - name: auth
+          image: docker.io/szubelza93/entradasya-auth@sha256:0ed0c6663aa6e0b241b468df57ca963eea25a06b9578b725ba48da6d1f6413ff
+          envFrom:
+            - secretRef:
+                name: entradasya-auth-env
+          ports:
+            - name: http
+              containerPort: 3001
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 6
+          livenessProbe:
+            tcpSocket:
+              port: http
+            initialDelaySeconds: 40
+            periodSeconds: 20
+            timeoutSeconds: 5
+            failureThreshold: 3
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 500m
+              memory: 384Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: entradasya-auth
+  namespace: entradasya
+  labels:
+    app.kubernetes.io/name: entradasya-auth
+    app.kubernetes.io/part-of: entradasya
+spec:
+  selector:
+    app.kubernetes.io/name: entradasya-auth
+  ports:
+    - name: http
+      port: 3001
+      targetPort: http

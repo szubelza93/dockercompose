@@ -1,0 +1,84 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: entradasya-checkin
+  namespace: entradasya
+  labels:
+    app.kubernetes.io/name: entradasya-checkin
+    app.kubernetes.io/part-of: entradasya
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: entradasya-checkin
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: entradasya-checkin
+    spec:
+      initContainers:
+        - name: wait-for-schema
+          image: postgres:15-alpine
+          env:
+            - name: PGPASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: postgres-credentials
+                  key: POSTGRES_PASSWORD
+            - name: CHECK_SQL
+              value: 'select 1 from public.checkins limit 1'
+          command:
+            - sh
+            - -c
+            - |
+              until psql -h postgres -U postgres -d entradasya_tickets -tAc "$CHECK_SQL" >/dev/null 2>&1; do
+                echo "esperando el esquema de entradasya_tickets"
+                sleep 3
+              done
+      containers:
+        - name: checkin
+          image: docker.io/szubelza93/entradasya-checkin@sha256:e9835295fcb6c7b15aad8ee69314e96ddb053fcd0a1b842db84f498d7832fa13
+          envFrom:
+            - secretRef:
+                name: entradasya-checkin-env
+          ports:
+            - name: http
+              containerPort: 3007
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 6
+          livenessProbe:
+            tcpSocket:
+              port: http
+            initialDelaySeconds: 40
+            periodSeconds: 20
+            timeoutSeconds: 5
+            failureThreshold: 3
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 500m
+              memory: 384Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: entradasya-checkin
+  namespace: entradasya
+  labels:
+    app.kubernetes.io/name: entradasya-checkin
+    app.kubernetes.io/part-of: entradasya
+spec:
+  selector:
+    app.kubernetes.io/name: entradasya-checkin
+  ports:
+    - name: http
+      port: 3007
+      targetPort: http

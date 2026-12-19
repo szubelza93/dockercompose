@@ -1,0 +1,37 @@
+# Configuracion de referencia del cluster usado para la demo.
+# Se creo con los flags equivalentes de eksctl (ver k8s/README.md):
+#   eksctl create cluster --name entradasya-demo --region us-east-2 \
+#     --nodegroup-name workers --node-type c7i-flex.large --nodes 1 --nodes-min 1 --nodes-max 1 \
+#     --managed --vpc-nat-mode Disable
+#
+# c7i-flex.large es elegible para el plan FREE y el x86_64 mas barato con
+# capacidad para ~14 pods (29 pods max.). t3.small/t8i.small solo admiten 11.
+#
+# Para recrearlo desde este archivo:
+#   eksctl create cluster -f k8s/eks-cluster.yaml
+apiVersion: eksctl.io/v1alpha5
+kind: ClusterConfig
+
+metadata:
+  name: entradasya-demo
+  region: us-east-2
+
+# Sin NAT Gateway: los nodos van en subredes publicas con IP publica.
+# Ahorra ~0,045 USD/h y acelera la creacion.
+vpc:
+  nat:
+    gateway: Disable
+
+managedNodeGroups:
+  - name: workers
+    instanceType: c7i-flex.large
+    desiredCapacity: 1
+    minSize: 1
+    maxSize: 1
+    volumeSize: 20
+    privateNetworking: false
+    labels:
+      role: worker
+    tags:
+      proyecto: entradasya
+      uso: demo

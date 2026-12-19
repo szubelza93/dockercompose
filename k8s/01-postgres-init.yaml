@@ -1,0 +1,16 @@
+# Bases de datos que necesita el proyecto. El entrypoint de la imagen oficial
+# de PostgreSQL ejecuta este script una sola vez, durante la inicializacion.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: postgres-init
+  namespace: entradasya
+  labels:
+    app.kubernetes.io/part-of: entradasya
+data:
+  init.sql: |
+    CREATE DATABASE entradasya_auth;
+    CREATE DATABASE entradasya_events;
+    CREATE DATABASE entradasya_orders;
+    CREATE DATABASE entradasya_payments;
+    CREATE DATABASE entradasya_tickets;

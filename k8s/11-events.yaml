@@ -1,0 +1,84 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: entradasya-events
+  namespace: entradasya
+  labels:
+    app.kubernetes.io/name: entradasya-events
+    app.kubernetes.io/part-of: entradasya
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: entradasya-events
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: entradasya-events
+    spec:
+      initContainers:
+        - name: wait-for-schema
+          image: postgres:15-alpine
+          env:
+            - name: PGPASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: postgres-credentials
+                  key: POSTGRES_PASSWORD
+            - name: CHECK_SQL
+              value: 'select 1 from public.events limit 1'
+          command:
+            - sh
+            - -c
+            - |
+              until psql -h postgres -U postgres -d entradasya_events -tAc "$CHECK_SQL" >/dev/null 2>&1; do
+                echo "esperando el esquema de entradasya_events"
+                sleep 3
+              done
+      containers:
+        - name: events
+          image: docker.io/szubelza93/entradasya-events@sha256:ce03be055f30f691f51bff6035ea2eb6abc5ae5e6b586e0edeb131082965519a
+          envFrom:
+            - secretRef:
+                name: entradasya-events-env
+          ports:
+            - name: http
+              containerPort: 3002
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 6
+          livenessProbe:
+            tcpSocket:
+              port: http
+            initialDelaySeconds: 40
+            periodSeconds: 20
+            timeoutSeconds: 5
+            failureThreshold: 3
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 500m
+              memory: 384Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: entradasya-events
+  namespace: entradasya
+  labels:
+    app.kubernetes.io/name: entradasya-events
+    app.kubernetes.io/part-of: entradasya
+spec:
+  selector:
+    app.kubernetes.io/name: entradasya-events
+  ports:
+    - name: http
+      port: 3002
+      targetPort: http

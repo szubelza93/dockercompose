@@ -1,0 +1,84 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: entradasya-orders
+  namespace: entradasya
+  labels:
+    app.kubernetes.io/name: entradasya-orders
+    app.kubernetes.io/part-of: entradasya
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: entradasya-orders
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: entradasya-orders
+    spec:
+      initContainers:
+        - name: wait-for-schema
+          image: postgres:15-alpine
+          env:
+            - name: PGPASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: postgres-credentials
+                  key: POSTGRES_PASSWORD
+            - name: CHECK_SQL
+              value: 'select 1 from public.orders limit 1'
+          command:
+            - sh
+            - -c
+            - |
+              until psql -h postgres -U postgres -d entradasya_orders -tAc "$CHECK_SQL" >/dev/null 2>&1; do
+                echo "esperando el esquema de entradasya_orders"
+                sleep 3
+              done
+      containers:
+        - name: orders
+          image: docker.io/szubelza93/entradasya-orders@sha256:052e50a4c9dfc24f7c3e5e3e8865ef974fcea1bcedcdaf233afa22c81327cb5b
+          envFrom:
+            - secretRef:
+                name: entradasya-orders-env
+          ports:
+            - name: http
+              containerPort: 3003
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 6
+          livenessProbe:
+            tcpSocket:
+              port: http
+            initialDelaySeconds: 40
+            periodSeconds: 20
+            timeoutSeconds: 5
+            failureThreshold: 3
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 500m
+              memory: 384Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: entradasya-orders
+  namespace: entradasya
+  labels:
+    app.kubernetes.io/name: entradasya-orders
+    app.kubernetes.io/part-of: entradasya
+spec:
+  selector:
+    app.kubernetes.io/name: entradasya-orders
+  ports:
+    - name: http
+      port: 3003
+      targetPort: http

@@ -1,0 +1,94 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: entradasya-tickets
+  namespace: entradasya
+  labels:
+    app.kubernetes.io/name: entradasya-tickets
+    app.kubernetes.io/part-of: entradasya
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: entradasya-tickets
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: entradasya-tickets
+    spec:
+      # La imagen corre como usuario node (uid 1000); fsGroup permite escribir
+      # los PDFs en el volumen emptyDir montado en /app/storage/tickets.
+      securityContext:
+        fsGroup: 1000
+      initContainers:
+        - name: wait-for-schema
+          image: postgres:15-alpine
+          env:
+            - name: PGPASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: postgres-credentials
+                  key: POSTGRES_PASSWORD
+            - name: CHECK_SQL
+              value: 'select 1 from public.tickets limit 1'
+          command:
+            - sh
+            - -c
+            - |
+              until psql -h postgres -U postgres -d entradasya_tickets -tAc "$CHECK_SQL" >/dev/null 2>&1; do
+                echo "esperando el esquema de entradasya_tickets"
+                sleep 3
+              done
+      containers:
+        - name: tickets
+          image: docker.io/szubelza93/entradasya-tickets@sha256:40b07fc49ff3aea8baadb29fed158c723c827e8ca89940b9cd4789ff0b83ca2a
+          envFrom:
+            - secretRef:
+                name: entradasya-tickets-env
+          ports:
+            - name: http
+              containerPort: 3005
+          volumeMounts:
+            - name: tickets-storage
+              mountPath: /app/storage/tickets
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 6
+          livenessProbe:
+            tcpSocket:
+              port: http
+            initialDelaySeconds: 40
+            periodSeconds: 20
+            timeoutSeconds: 5
+            failureThreshold: 3
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 500m
+              memory: 384Mi
+      volumes:
+        - name: tickets-storage
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: entradasya-tickets
+  namespace: entradasya
+  labels:
+    app.kubernetes.io/name: entradasya-tickets
+    app.kubernetes.io/part-of: entradasya
+spec:
+  selector:
+    app.kubernetes.io/name: entradasya-tickets
+  ports:
+    - name: http
+      port: 3005
+      targetPort: http
